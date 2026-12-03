@@ -1794,14 +1794,17 @@ FMT_BEGIN_NAMESPACE
 namespace detail {
 
 // The shortest decimal representation of a finite nonzero number that
-// round-trips, as 17 characters for callers that lay out floating-point numbers
-// themselves: digits holds the first 16 with the leading digit nonzero, extra is
-// the 17th, the digits past num_digits are '0' and exponent is the decimal
-// exponent of the leading digit. Such callers can include this file with
-// FMT_ZMIJ_ONLY defined to get zmij and to_decimal_digits inline without the
-// rest of the library.
+// round-trips, as 17 digits for callers that lay out floating-point numbers and
+// convert digits to text themselves: hi and lo are the first 16 as two halves
+// of 8 with the leading digit nonzero, extra is the 17th and exponent is the
+// decimal exponent of the leading digit. num_digits is the number of
+// significant digits when the last of them is known to be nonzero, else 0 and
+// the significant digits are those before the trailing zeros of the 16. Such
+// callers can include this file with FMT_ZMIJ_ONLY defined to get zmij and
+// to_decimal_digits inline without the rest of the library.
 struct decimal_digits {
-  zmij::dec_digits<64>::digits_type digits;
+  uint64_t hi;
+  uint64_t lo;
   char extra;
   int num_digits;
   int exponent;
@@ -1841,7 +1844,12 @@ FMT_INLINE auto to_decimal_digits(T x) noexcept -> decimal_digits {
   constexpr int max_digits = traits::num_bits == 64 ? 17 : 9;
   auto bits = traits::to_bits(x);
   auto bin_exp = traits::get_exp(bits);
-  auto bin_sig = traits::get_sig(bits);
+  // A double's mask in a register: clang otherwise masks with bzhi, loading its
+  // bit count into a byte register, which merges with whatever the caller left
+  // there and can chain one conversion to the previous one.
+  auto sig_mask = traits::implicit_bit - 1;
+  if (traits::num_bits == 64) FMT_ZMIJ_ASM(("" : "+r"(sig_mask)));
+  auto bin_sig = bits & sig_mask;
   zmij::shortest_decimal dec;
   if FMT_ZMIJ_UNLIKELY (bin_exp == 0) {
     auto sub = to_subnormal_decimal<T>(bin_sig);
@@ -1878,46 +1886,8 @@ FMT_INLINE auto to_decimal_digits(T x) noexcept -> decimal_digits {
     hi = sig / 100000000;
     lo = sig - hi * 100000000;
   }
-#if FMT_ZMIJ_USE_SSE4_1
-  // to_digits with the high half in the low lane, so the digits come out in
-  // order after reversing each half, and the length counted after that: faster
-  // here, where the length decides the layout.
-  struct {
-    __m128i digits;
-    int num_digits;
-  } dig;
-  {
-    __m128i x = _mm_set_epi64x(int64_t(lo), int64_t(hi));
-    __m128i y = _mm_add_epi64(
-        x, _mm_mul_epu32(
-               _mm_set1_epi64x(int64_t(zmij::neg10k_u32)),
-               _mm_srli_epi64(
-                   _mm_mul_epu32(x, _mm_set1_epi64x(zmij::div10k_sig)),
-                   zmij::div10k_exp)));
-    __m128i z = _mm_add_epi32(
-        y, _mm_mullo_epi32(
-               _mm_set1_epi32(int(zmij::neg100_u32)),
-               _mm_srli_epi32(
-                   _mm_mulhi_epu16(y, _mm_set1_epi32(zmij::div100_sig)), 3)));
-    __m128i bcd = _mm_add_epi16(
-        z, _mm_mullo_epi16(
-               _mm_set1_epi16(short(zmij::neg10_u32)),
-               _mm_mulhi_epu16(z, _mm_set1_epi16((1 << 16) / 10 + 1))));
-    bcd = _mm_shuffle_epi8(bcd, _mm_setr_epi8(7, 6, 5, 4, 3, 2, 1, 0, 15, 14,
-                                              13, 12, 11, 10, 9, 8));
-    uint32_t mask = uint32_t(
-        _mm_movemask_epi8(_mm_cmpgt_epi8(bcd, _mm_setzero_si128())));
-    dig.num_digits = 32 - zmij::detail::clz(mask);
-    dig.digits = _mm_or_si128(bcd, _mm_set1_epi8('0'));
-  }
-#else
-  auto dig = zmij::to_digits<64>(hi * 100000000 + lo, zmij::static_data);
-#endif
   uint64_t all_digits = uint64_t(max_digits - 1) + uint64_t(has_extra_digit);
-  return {dig.digits, extra,
-          int((all_digits & last_mask) |
-              (uint64_t(dig.num_digits) & ~last_mask)),
-          exp};
+  return {hi, lo, extra, int(all_digits & last_mask), exp};
 }
 
 }  // namespace detail
