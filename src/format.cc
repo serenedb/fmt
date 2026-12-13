@@ -18,6 +18,15 @@ template FMT_API auto zmij::detail::write(char* buffer, float value) noexcept
     -> char*;
 template FMT_API auto zmij::detail::write(char* buffer, double value) noexcept
     -> char*;
+template FMT_API auto zmij::detail::write_fixed(char* buffer, double value,
+                                                int precision) noexcept
+    -> char*;
+template FMT_API auto zmij::detail::write_scientific(char* buffer, double value,
+                                                     int precision) noexcept
+    -> char*;
+template FMT_API auto zmij::detail::write_general(char* buffer, double value,
+                                                  int precision) noexcept
+    -> char*;
 
 namespace detail {
 

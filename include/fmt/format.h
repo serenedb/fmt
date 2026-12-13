@@ -4597,6 +4597,44 @@ FMT_CONSTEXPR20 auto write(OutputIt out, T value, format_specs specs,
     }
   }
 
+  if (is_fast_float<T>::value && !is_constant_evaluated() && !specs.alt() &&
+      !specs.localized()) {
+    // zmij's precision writers print what printf does, in one pass.
+    char digits[zmij::buffer_sizes<double>::fixed];
+    char* end = nullptr;
+    auto abs_value =
+        static_cast<double>(detail::signbit(value) ? -value : value);
+    switch (specs.type()) {
+    case presentation_type::fixed:
+      if (precision <= 18)
+        end = zmij::detail::write_fixed(digits, abs_value, precision);
+      break;
+    case presentation_type::exp:
+      if (precision <= 17)
+        end = zmij::detail::write_scientific(digits, abs_value, precision + 1);
+      break;
+    case presentation_type::general:
+      if (precision <= 18)
+        end = zmij::detail::write_general(digits, abs_value,
+                                          max_of(precision, 1));
+      break;
+    default: break;
+    }
+    if (end) {
+      if (specs.upper()) {
+        for (char* p = digits; p != end; ++p) {
+          if (*p == 'e') *p = 'E';
+        }
+      }
+      size_t size = to_unsigned(end - digits) + (s != sign::none ? 1 : 0);
+      return write_padded<Char, align::right>(
+          out, specs, size, [&](reserve_iterator<OutputIt> it) {
+            if (s != sign::none) *it++ = detail::getsign<Char>(s);
+            return copy<Char>(digits, end, it);
+          });
+    }
+  }
+
   FMT_INDETERMINATE memory_buffer buffer;
   if (specs.type() == presentation_type::hexfloat) {
     if (s != sign::none) buffer.push_back(detail::getsign<char>(s));
