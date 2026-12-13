@@ -21,6 +21,11 @@ module;
 #  include <algorithm>
 #  include <atomic>
 #  include <bitset>
+#  if FMT_CPLUSPLUS >= 201703L && defined(__has_include)
+#    if __has_include(<charconv>)
+#      include <charconv>
+#    endif
+#  endif
 #  include <chrono>
 #  include <cmath>
 #  include <complex>

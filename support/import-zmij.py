@@ -263,6 +263,9 @@ def generate(zmij_dir):
                      '#elif ZMIJ_USE_SSE\n#  include <emmintrin.h>\n#endif\n')
     cc = sub(cc, simd_includes,
              '#ifndef FMT_MODULE\n' + simd_includes + '#endif\n')
+    cc = sub(cc, '#if ZMIJ_CPLUSPLUS >= 201703L && defined(__has_include)\n',
+             '#if ZMIJ_CPLUSPLUS >= 201703L && defined(__has_include) && \\\n'
+             '    !defined(FMT_MODULE)\n')
     # fmt defines the macros in fmt_macros.
     cc = cut(cc, '#ifdef __clang__\n', '#endif\n\n')
     for name in fmt_macros:
