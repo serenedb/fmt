@@ -117,6 +117,7 @@ module;
 #endif
 
 #include "zmij-inl.h"
+#include "zmij-int-inl.h"
 
 export module fmt;
 

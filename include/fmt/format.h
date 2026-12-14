@@ -373,6 +373,7 @@ constexpr bool is_big_endian = false;
 FMT_END_NAMESPACE
 
 #ifndef FMT_MODULE
+#  include "zmij-int-inl.h"
 #  include "zmij.h"
 #endif
 
@@ -1196,23 +1197,10 @@ using uint32_or_64_or_128_t =
 template <typename T>
 using uint64_or_128_t = conditional_t<num_bits<T>() <= 64, uint64_t, uint128_t>;
 
-#define FMT_POWERS_OF_10(factor)                                  \
-  factor * 10, (factor) * 100, (factor) * 1000, (factor) * 10000, \
-      (factor) * 100000, (factor) * 1000000, (factor) * 10000000, \
-      (factor) * 100000000, (factor) * 1000000000
-
 // Converts value in the range [0, 100) to a string. GCC generates a bit better
 // code when value is pointer-size (https://www.godbolt.org/z/5fEPMT1cc).
 inline auto digits2(size_t value) noexcept -> const char* {
-  // Align data since unaligned access may be slower when crossing a
-  // hardware-specific boundary.
-  alignas(2) static constexpr char data[] =
-      "0001020304050607080910111213141516171819"
-      "2021222324252627282930313233343536373839"
-      "4041424344454647484950515253545556575859"
-      "6061626364656667686970717273747576777879"
-      "8081828384858687888990919293949596979899";
-  return &data[value * 2];
+  return zmij::itoa::digits2(value);
 }
 
 // Given i in [0, 100), let x be the first 7 digits after
@@ -1253,20 +1241,7 @@ template <typename T> FMT_CONSTEXPR auto count_digits_fallback(T n) -> int {
 // It is a separate function rather than a part of count_digits to workaround
 // the lack of static constexpr in constexpr functions.
 inline auto do_count_digits(uint64_t n) -> int {
-  // This has comparable performance to the version by Kendall Willets
-  // (https://github.com/fmtlib/format-benchmark/tree/master/src/digits10)
-  // but uses smaller tables.
-  // Maps bsr(n) to ceil(log10(pow(2, bsr(n) + 1) - 1)).
-  static constexpr uint8_t bsr2log10[] = {
-      1,  1,  1,  2,  2,  2,  3,  3,  3,  4,  4,  4,  4,  5,  5,  5,
-      6,  6,  6,  7,  7,  7,  7,  8,  8,  8,  9,  9,  9,  10, 10, 10,
-      10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 15, 15,
-      15, 16, 16, 16, 16, 17, 17, 17, 18, 18, 18, 19, 19, 19, 19, 20};
-  auto t = bsr2log10[clz(n | 1) ^ 63];
-  static constexpr uint64_t zero_or_powers_of_10[] = {
-      0, 0, FMT_POWERS_OF_10(1U), FMT_POWERS_OF_10(1000000000ULL),
-      10000000000000000000ULL};
-  return t - (n < zero_or_powers_of_10[t]);
+  return static_cast<int>(zmij::itoa::count_digits(n, zmij::itoa::static_data));
 }
 
 // Returns the number of decimal digits in n. Leading zeros are not counted
@@ -1291,27 +1266,8 @@ FMT_CONSTEXPR auto count_digits(UInt n) -> int {
   }(n);
 }
 
-// It is a separate function rather than a part of count_digits to workaround
-// the lack of static constexpr in constexpr functions.
 FMT_INLINE auto do_count_digits(uint32_t n) -> int {
-// An optimization by Kendall Willets from https://bit.ly/3uOIQrB.
-// This increments the upper 32 bits (log10(T) - 1) when >= T is added.
-#define FMT_INC(T) (((sizeof(#T) - 1ull) << 32) - T)
-  static constexpr uint64_t table[] = {
-      FMT_INC(0),          FMT_INC(0),          FMT_INC(0),           // 8
-      FMT_INC(10),         FMT_INC(10),         FMT_INC(10),          // 64
-      FMT_INC(100),        FMT_INC(100),        FMT_INC(100),         // 512
-      FMT_INC(1000),       FMT_INC(1000),       FMT_INC(1000),        // 4096
-      FMT_INC(10000),      FMT_INC(10000),      FMT_INC(10000),       // 32k
-      FMT_INC(100000),     FMT_INC(100000),     FMT_INC(100000),      // 256k
-      FMT_INC(1000000),    FMT_INC(1000000),    FMT_INC(1000000),     // 2048k
-      FMT_INC(10000000),   FMT_INC(10000000),   FMT_INC(10000000),    // 16M
-      FMT_INC(100000000),  FMT_INC(100000000),  FMT_INC(100000000),   // 128M
-      FMT_INC(1000000000), FMT_INC(1000000000), FMT_INC(1000000000),  // 1024M
-      FMT_INC(1000000000), FMT_INC(1000000000)                        // 4B
-  };
-  auto inc = table[clz(n | 1) ^ 31];
-  return static_cast<int>((n + inc) >> 32);
+  return static_cast<int>(zmij::itoa::count_digits(n, zmij::itoa::static_data));
 }
 
 // Optional version of count_digits for better performance on 32-bit platforms.
@@ -1389,10 +1345,29 @@ FMT_INLINE void write2digits_i(Char* out, size_t value) {
 
 // Formats a decimal unsigned integer value writing to out pointing to a buffer
 // of specified size. The caller must ensure that the buffer is large enough.
+// Writes the num_digits digits of value at out with zmij's exact writer.
+template <typename UInt>
+FMT_INLINE auto write_decimal(char* out, UInt value, int num_digits) -> char* {
+  return zmij::itoa::write_exact(out, static_cast<uint64_t>(value),
+                                 static_cast<uint64_t>(num_digits),
+                                 zmij::itoa::static_data);
+}
+
+template <typename Char, typename UInt>
+constexpr auto use_write_decimal() -> bool {
+  return std::is_same<Char, char>::value && num_bits<UInt>() <= 64;
+}
+
 template <typename Char, typename UInt>
 FMT_CONSTEXPR20 auto do_format_decimal(Char* out, UInt value, int size)
     -> Char* {
   FMT_ASSERT(size >= count_digits(value), "invalid digit count");
+  if (use_write_decimal<Char, UInt>() && !is_constant_evaluated()) {
+    int num_digits = count_digits(value);
+    Char* begin = out + size - num_digits;
+    write_decimal(reinterpret_cast<char*>(begin), value, num_digits);
+    return begin;
+  }
   unsigned n = to_unsigned(size);
   while (value >= 100) {
     n -= 2;
@@ -1476,6 +1451,10 @@ FMT_CONSTEXPR20 auto do_format_decimal(Char* out, uint128_t value, int size)
 template <typename Char, typename UInt>
 FMT_CONSTEXPR FMT_INLINE auto format_decimal(Char* out, UInt value,
                                              int num_digits) -> Char* {
+  if (use_write_decimal<Char, UInt>() && !is_constant_evaluated()) {
+    write_decimal(reinterpret_cast<char*>(out), value, num_digits);
+    return out + num_digits;
+  }
   do_format_decimal(out, value, num_digits);
   return out + num_digits;
 }
