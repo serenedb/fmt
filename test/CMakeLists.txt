@@ -101,7 +101,7 @@ if (NOT MSVC_STATIC_RUNTIME)
                                  ${TEST_MAIN_SRC})
   target_include_directories(posix-mock-test
                              PRIVATE ${PROJECT_SOURCE_DIR}/include)
-  target_link_libraries(posix-mock-test gtest)
+  target_link_libraries(posix-mock-test gtest zmij::zmij)
   if (FMT_PEDANTIC)
     target_compile_options(posix-mock-test PRIVATE ${PEDANTIC_COMPILE_FLAGS})
   endif ()

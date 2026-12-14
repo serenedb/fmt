@@ -247,8 +247,21 @@ endif ()
 
 # Sets up a top-level fmt target. Targets that depend on other top-level targets
 # should call this because they'll automatically get the required properties.
+# fmt formats floating-point numbers with zmij: the zmij::zmij target of the
+# including project, the zmij project in FMT_ZMIJ_DIR or an installed zmij.
+if (NOT TARGET zmij::zmij)
+  if (FMT_ZMIJ_DIR)
+    set(ZMIJ_TEST OFF)
+    set(ZMIJ_EXAMPLE OFF)
+    add_subdirectory(${FMT_ZMIJ_DIR} ${PROJECT_BINARY_DIR}/zmij EXCLUDE_FROM_ALL)
+  else ()
+    find_package(zmij CONFIG REQUIRED)
+  endif ()
+endif ()
+
 function (setup_target target kind)
   add_library(fmt::${target} ALIAS ${target})
+  target_link_libraries(${target} ${kind} zmij::zmij)
 
   target_include_directories(
     ${target} ${FMT_SYSTEM_HEADERS_ATTRIBUTE} BEFORE ${kind}

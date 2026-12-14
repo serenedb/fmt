@@ -116,6 +116,8 @@ module;
 #  include <windows.h>
 #endif
 
+#include "zmij-inl.h"
+
 export module fmt;
 
 #ifdef FMT_IMPORT_STD
